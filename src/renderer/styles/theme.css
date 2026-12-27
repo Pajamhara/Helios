@@ -1,0 +1,50 @@
+/* Palette Helios — variante « Cyan solaire » de la famille Constellation / Astra / Atlas / Zenith / Orion / Vega.
+   Même structure (fond très sombre teinté, une seule couleur claire d'accent) ;
+   seule la teinte change : un cyan vif (190°), seul de la famille à se situer entre le bleu (210°) et l'émeraude (155°)
+   tout en restant nettement distinct des deux.
+   Pour ajuster les couleurs, modifie uniquement ce fichier. */
+:root,
+:root[data-theme="dark"] {
+  --bg: #0d1517;
+  --sidebar: #101a1d;
+  --surface: #131e21;
+  --surface-2: #1a282c;
+  --border: #223439;
+  --text: #e6f1f3;
+  --muted: #84a1a8;
+  --accent: #4cc9e0;
+  --accent-soft: #112a31;
+  --accent-contrast: #0d1517;
+  --logo-bg: #0f2429;
+  --success: #4fb98a;
+  --warning: #e5c15a;
+  --danger: #e5736b;
+  --grid: #223439;
+  /* Macronutriments */
+  --c-prot: #6aa8f0;
+  --c-carb: #f2c14e;
+  --c-fat: #ef8a6a;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #f1f8fa;
+  --sidebar: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #e8f2f5;
+  --border: #d3e5ea;
+  --text: #12262b;
+  --muted: #587880;
+  --accent: #0a8ca6;
+  --accent-soft: #d9f0f5;
+  --accent-contrast: #ffffff;
+  --logo-bg: #0f2429;
+  --success: #2c9468;
+  --warning: #a8761f;
+  --danger: #cc4f47;
+  --grid: #dcebef;
+  --c-prot: #2f78d2;
+  --c-carb: #c28f0c;
+  --c-fat: #d4623f;
+  color-scheme: light;
+}
