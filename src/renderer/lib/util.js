@@ -144,6 +144,49 @@ window.Helios = {
       });
     });
 
+
+  /* ----- Images des exercices ----- */
+  A.photoCache = new Map();
+  // URL de données d'une image (les miniatures sont mises en cache)
+  A.photo = (file, thumb) => {
+    const key = file + (thumb ? ":t" : "");
+    if (thumb && A.photoCache.has(key)) return A.photoCache.get(key);
+    const p = A.api("getPhoto", file, !!thumb);
+    if (thumb) A.photoCache.set(key, p);
+    return p;
+  };
+  A.hydratePhotos = (root) =>
+    root.querySelectorAll("img[data-photo]").forEach((img) =>
+      A.photo(img.dataset.photo, img.dataset.thumb === "1").then((src) => {
+        if (src && img.isConnected) { img.src = src; img.classList.add("loaded"); }
+      })
+    );
+
+  // Prépare une image choisie par l'utilisateur puis l'enregistre : JPEG de 1600 px maximum + miniature.
+  // Un GIF animé est conservé tel quel (la miniature est tirée de sa première image).
+  A.importImage = async (file) => {
+    if (file.size > 12 * 1024 * 1024) throw new Error("Image trop lourde (12 Mo au maximum).");
+    const bmp = await createImageBitmap(file); // respecte l'orientation EXIF des photos de téléphone
+    const render = (max, quality) => new Promise((resolve, reject) => {
+      const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); // fond blanc pour les PNG transparents
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      c.toBlob((b) => (b ? b.arrayBuffer().then((buf) => resolve(new Uint8Array(buf))) : reject(new Error("Image illisible."))), "image/jpeg", quality);
+    });
+    try {
+      const thumb = await render(420, 0.8);
+      if (file.type === "image/gif") return await A.api("savePhoto", { full: new Uint8Array(await file.arrayBuffer()), thumb, format: "gif" });
+      return await A.api("savePhoto", { full: await render(1600, 0.86), thumb });
+    } finally { if (bmp.close) bmp.close(); }
+  };
+
+  // Vignette cliquable d'un exercice (ouvre sa fiche) : première image, ou une icône
+  A.exThumb = (e) => `<button type="button" class="ex-thumb" data-info="${A.esc(e.name)}" title="Voir la fiche de l'exercice" aria-label="Fiche de l'exercice ${A.esc(e.name)}">${
+    e.cover ? `<img data-photo="${A.esc(e.cover)}" data-thumb="1" alt="" />` : `<span>🏋️</span>`}${e.image_count > 1 ? `<i class="cnt">${e.image_count}</i>` : ""}</button>`;
+
   A.muscleChip = (m) => (m ? `<span class="chip">${A.esc(m)}</span>` : "");
   A.emptyState = (text, btnLabel, btnId) =>
     `<div class="empty"><div>${A.esc(text)}</div>${btnLabel ? `<button class="btn primary" id="${btnId}">${A.esc(btnLabel)}</button>` : ""}</div>`;

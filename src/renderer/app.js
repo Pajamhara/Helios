@@ -4,6 +4,7 @@
     ["dashboard", "🏠", "Tableau de bord"],
     ["journal", "📅", "Journal"],
     ["programs", "🏋️", "Programmes"],
+    ["exercises", "💪", "Exercices"],
     ["meals", "🍽️", "Repas"],
     ["foods", "🥕", "Aliments"],
     ["stats", "📊", "Statistiques"],
@@ -66,6 +67,12 @@
     };
     A.$("#btn-backup").onclick = async () => { if (await A.api("backup")) A.toast("Sauvegarde enregistrée"); };
     A.$("#btn-restore").onclick = () => A.api("restore");
+
+    // Une vignette d'exercice (data-info) ouvre sa fiche, où qu'elle soit affichée
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-info]");
+      if (b) A.openExerciseDetail(b.dataset.info);
+    });
 
     // Mises à jour : la fenêtre est dessinée par lib/update.js
     window.helios.onUpdateStatus((s) => A.update.handle(s));

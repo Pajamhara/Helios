@@ -181,6 +181,113 @@
     });
   };
 
+
+  /* ================= Fiche d'un exercice : images, description, historique ================= */
+  A.openExerciseDetail = async (name) => {
+    const d = await A.api("getExerciseDetail", name);
+    let images = [...d.images], sel = 0;
+    const best = d.history.reduce((m, h) => Math.max(m, h.weight || 0), 0);
+    A.openModal({
+      title: d.name, size: "xl",
+      html: `<form novalidate><div class="ex-detail">
+        <div class="ex-media">
+          <div class="viewer"><div class="main" id="ex-main"></div><div class="thumbs" id="ex-thumbs"></div></div>
+          <div class="dropzone" id="drop" tabindex="0">📷 Ajouter des images ou des GIF : clique ici, glisse-les ou colle une image (Ctrl+V)</div>
+          <input type="file" accept="image/*" multiple hidden id="file" />
+        </div>
+        <div class="ex-info">
+          <label class="field"><span>Groupe musculaire</span><select name="muscle"><option value="">—</option>${A.state.meta.muscles.map((m) => `<option ${m === d.muscle ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+          <label class="field"><span>Description et consignes d'exécution</span><textarea name="description" rows="7" maxlength="2000" placeholder="Position de départ, mouvement, respiration, erreurs à éviter…">${esc(d.description)}</textarea></label>
+          <div class="hint">${d.programs.length ? `Utilisé dans : ${d.programs.map((p) => esc(p.name)).join(", ")}.` : "Cet exercice n'est dans aucun programme pour l'instant."}</div>
+          ${d.history.length ? `<div class="subbox"><b>Dernières séances</b>${best ? ` <span class="muted">· record de charge ${A.n(best, 1)} kg</span>` : ""}
+            <table style="margin-top:6px"><tbody>${d.history.map((h) => `<tr><td>${esc(A.fmtDate(h.date))}</td><td class="num">${h.sets} × ${esc(h.reps)}</td><td class="num">${h.weight != null ? `${A.n(h.weight, 1)} kg` : "—"}</td></tr>`).join("")}</tbody></table></div>`
+            : `<div class="hint">Aucune séance terminée avec cet exercice pour l'instant.</div>`}
+        </div></div>
+        <div class="form-error" role="alert"></div>
+        <div class="modal-foot"><button type="button" class="btn danger" data-remove style="margin-right:auto">Retirer la fiche</button><button type="button" class="btn" data-cancel>Fermer</button><button class="btn primary">Enregistrer</button></div>
+      </form>`,
+      onMount(modal, close) {
+        const form = $("form", modal), err = $(".form-error", modal);
+        $("[data-cancel]", modal).onclick = close;
+        const main = $("#ex-main", modal), thumbs = $("#ex-thumbs", modal), drop = $("#drop", modal), input = $("#file", modal);
+        const label = drop.textContent;
+
+        const render = () => {
+          if (sel >= images.length) sel = Math.max(0, images.length - 1);
+          main.innerHTML = images.length ? `<img alt="" />` : `<div class="empty-ph">Aucune image pour cet exercice</div>`;
+          if (images.length) A.photo(images[sel], false).then((src) => { const im = $("img", main); if (src && im && main.isConnected) im.src = src; });
+          thumbs.innerHTML = images.map((file, i) => `<div class="th ${i === sel ? "on" : ""}" data-i="${i}"><img data-photo="${esc(file)}" data-thumb="1" alt="" />
+            <button type="button" class="x" data-rm="${i}" aria-label="Retirer l'image">✕</button><button type="button" class="star ${i === 0 ? "on" : ""}" data-cover="${i}" title="Image de couverture">${i === 0 ? "★" : "☆"}</button></div>`).join("");
+          A.hydratePhotos(thumbs);
+          thumbs.querySelectorAll(".th").forEach((el) => (el.onclick = (e) => {
+            if (e.target.closest("[data-rm],[data-cover]")) return;
+            sel = Number(el.dataset.i); render();
+          }));
+          thumbs.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => { images.splice(Number(b.dataset.rm), 1); render(); }));
+          thumbs.querySelectorAll("[data-cover]").forEach((b) => (b.onclick = () => { const i = Number(b.dataset.cover); if (i > 0) { images.unshift(images.splice(i, 1)[0]); sel = 0; render(); } }));
+        };
+        const add = async (files) => {
+          const list = [...files].filter((x) => x.type.startsWith("image/"));
+          if (!list.length) return;
+          err.textContent = ""; drop.textContent = "Import en cours…";
+          let failed = "";
+          for (const file of list) {
+            if (images.length >= 8) { failed = "8 images au maximum par exercice."; break; }
+            try { images.push(await A.importImage(file)); sel = images.length - 1; render(); } catch (e) { failed = A.errMsg(e) || "Image non prise en charge."; }
+          }
+          drop.textContent = label;
+          if (failed) err.textContent = failed;
+        };
+        drop.onclick = () => input.click();
+        drop.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), input.click());
+        input.onchange = () => { add(input.files); input.value = ""; };
+        drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+        drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+        drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); add(e.dataTransfer.files); });
+        const onPaste = (e) => {
+          if (!modal.isConnected) return document.removeEventListener("paste", onPaste);
+          const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+          if (files.length) { e.preventDefault(); add(files); }
+        };
+        document.addEventListener("paste", onPaste);
+        render();
+
+        $("[data-remove]", modal).onclick = async () => {
+          if (!(await A.confirm(`Retirer les images et la description de « ${d.name} » ? L'exercice reste dans tes programmes et tes séances.`, "Retirer"))) return;
+          await A.api("deleteExerciseDetail", d.name); A.toast("Fiche retirée"); A.refresh();
+        };
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          try {
+            await A.api("saveExerciseDetail", { name: d.name, muscle: form.elements.muscle.value, description: form.elements.description.value, images });
+            close(); A.toast("Fiche enregistrée"); A.refresh();
+          } catch (e2) { err.textContent = A.errMsg(e2); }
+        };
+      },
+    });
+  };
+
+  // Créer la fiche d'un exercice qui n'est encore dans aucun programme
+  A.openNewExercise = async () => {
+    const names = await A.api("exerciseNames");
+    A.openModal({
+      title: "Nouvel exercice",
+      html: `<form novalidate><label class="field"><span>Nom de l'exercice</span><input type="text" name="name" list="ex-dl3" maxlength="80" placeholder="Ex. : Pompes diamant" /></label>
+        <datalist id="ex-dl3">${names.map((n) => `<option value="${esc(n.name)}"></option>`).join("")}</datalist>
+        <div class="form-error" role="alert"></div>
+        <div class="modal-foot"><button type="button" class="btn" data-cancel>Annuler</button><button class="btn primary">Continuer</button></div></form>`,
+      onMount(modal, close) {
+        $("[data-cancel]", modal).onclick = close;
+        $("form", modal).onsubmit = (e) => {
+          e.preventDefault();
+          const name = e.target.elements.name.value.trim();
+          if (!name) return ($(".form-error", modal).textContent = "Saisis le nom de l'exercice.");
+          close(); A.openExerciseDetail(name);
+        };
+      },
+    });
+  };
+
   /* ================= Ajouter au journal des repas ================= */
   const defaultSlot = () => { const h = new Date().getHours() + new Date().getMinutes() / 60; return h < 10.5 ? "breakfast" : h < 15 ? "lunch" : h < 18 ? "snack" : "dinner"; };
 

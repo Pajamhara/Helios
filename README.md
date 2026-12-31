@@ -7,6 +7,7 @@ Elle fait partie de la même famille que Constellation, Astra, Atlas, Zenith, Or
 ## Fonctionnalités (v1)
 
 - **Programmes de musculation** : une liste d'exercices avec, pour chacun, le groupe musculaire, les séries, les répétitions, la charge, le repos et la **durée** (estimée automatiquement si tu ne la renseignes pas : séries × (45 s d'effort + repos)). La durée totale du programme est calculée. Dupliquer, réorganiser, modifier.
+- **Fiche d'exercice** (page **Exercices**, ou un clic sur la vignette d'un exercice dans un programme ou dans le journal) : jusqu'à **8 images ou GIF animés** par exercice (sélection de fichiers, glisser-déposer ou copier-coller), une **description** (position de départ, mouvement, erreurs à éviter), le groupe musculaire, les programmes qui l'utilisent et l'**historique de tes dernières charges** avec ton record. La première image sert de couverture. Les images sont redimensionnées automatiquement (les GIF animés sont conservés tels quels) ; elles sont reliées au **nom** de l'exercice (sans tenir compte des accents ni des majuscules), donc une même fiche sert à tous tes programmes et à toutes tes séances. Tu peux aussi créer la fiche d'un exercice avant de l'ajouter à un programme.
 - **Repas** : des recettes composées d'**ingrédients** (en grammes) avec leurs **apports** calculés en direct : calories, protéines, glucides, lipides, au total et **par portion**.
 - **Aliments** : 25 aliments courants proposés au premier lancement (valeurs indicatives pour 100 g, modifiables), plus les tiens. Les calories sont calculées si tu les laisses vides (4 × protéines + 4 × glucides + 9 × lipides).
 - **Journal quotidien** (un jour à la fois, navigation par flèches ou par date) :
@@ -38,9 +39,10 @@ npm start
 | Fichier | Contenu |
 |---|---|
 | `%APPDATA%/Helios/helios.db` (Windows), `~/Library/Application Support/Helios/` (macOS), `~/.config/Helios/` (Linux) | la base SQLite : aliments, repas, programmes, séances, journal, objectifs |
+| `photos/` (même dossier) | les images des exercices (JPEG, GIF et miniatures) |
 | `config.json` (même dossier) | thème, taille de la fenêtre, fermeture dans la zone de notification |
 
-Le bouton **Sauvegarder** crée une copie de la base ; **Restaurer** la remplace (Helios redémarre).
+Le bouton **Sauvegarder** crée un fichier `.zip` qui contient la base **et les images** ; **Restaurer** remplace les données (Helios redémarre) et accepte aussi les anciennes sauvegardes `.db` (sans images).
 
 ## Publier une version
 
@@ -72,7 +74,7 @@ Toute la palette est dans `src/renderer/styles/theme.css` (sombre et clair), y c
 
 ## Idées pour la suite
 
-Suivi du poids et des mensurations, historique des charges par exercice avec progression, minuteur de repos, scan de codes-barres, import depuis un tableur, rappels de séance, hydratation.
+Suivi du poids et des mensurations, courbe de progression des charges par exercice, minuteur de repos, scan de codes-barres, import depuis un tableur, rappels de séance, hydratation.
 
 ## Licence
 

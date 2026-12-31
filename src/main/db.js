@@ -21,6 +21,10 @@ const SEED_FOODS = [
 
 /* ---------- Utilitaires ---------- */
 
+const PHOTO_RE = /^[A-Za-z0-9-]{8,64}$/;
+// Clé d'un nom d'exercice : sans accents ni majuscules (« Développé couché » = « developpe couche »)
+const fold = (v) => (v == null ? "" : String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae"));
+
 const pad = (n) => String(n).padStart(2, "0");
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(new Date(s + "T00:00:00").getTime());
@@ -41,7 +45,7 @@ function init(file) {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   // Tri alphabétique français : insensible à la casse et aux accents
-  db.function("fold", { deterministic: true }, (v) => (v == null ? "" : String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae")));
+  db.function("fold", { deterministic: true }, fold);
   migrate();
 }
 
@@ -144,6 +148,25 @@ function migrate() {
     for (const f of SEED_FOODS) ins.run(...f);
     db.pragma("user_version = 1");
   }
+  if (version < 2) {
+    db.exec(`
+      -- Fiche d'un exercice, reliée à son NOM : elle vaut pour tous les programmes et toutes les séances qui l'utilisent
+      CREATE TABLE exercise_info (
+        key         TEXT PRIMARY KEY,          -- nom sans accents ni majuscules
+        name        TEXT NOT NULL,
+        muscle      TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE exercise_images (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        key      TEXT NOT NULL,
+        file     TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX idx_exercise_images_key ON exercise_images(key);
+    `);
+    db.pragma("user_version = 2");
+  }
 }
 
 /* ---------- Nutrition ---------- */
@@ -212,8 +235,12 @@ function cleanExercise(d) {
   };
 }
 
+// Couverture et nombre d'images de la fiche d'un exercice (jointure par nom)
+const MEDIA_COLS = `(SELECT file FROM exercise_images i WHERE i.key = fold(e.name) ORDER BY i.position, i.id LIMIT 1) AS cover,
+  (SELECT COUNT(*) FROM exercise_images i WHERE i.key = fold(e.name)) AS image_count`;
+
 function programRow(p) {
-  const exercises = db.prepare("SELECT * FROM program_exercises WHERE program_id = ? ORDER BY position, id").all(p.id);
+  const exercises = db.prepare(`SELECT e.*, ${MEDIA_COLS} FROM program_exercises e WHERE e.program_id = ? ORDER BY e.position, e.id`).all(p.id);
   return { ...p, exercises, exercise_count: exercises.length, total_min: exercises.reduce((t, e) => t + e.duration_min, 0), muscles: [...new Set(exercises.map((e) => e.muscle).filter(Boolean))] };
 }
 function setProgramExercises(id, list) {
@@ -223,7 +250,7 @@ function setProgramExercises(id, list) {
 }
 
 function workoutView(w) {
-  const exercises = db.prepare("SELECT * FROM workout_exercises WHERE workout_id = ? ORDER BY position, id").all(w.id).map((e) => ({ ...e, done: !!e.done }));
+  const exercises = db.prepare(`SELECT e.*, ${MEDIA_COLS} FROM workout_exercises e WHERE e.workout_id = ? ORDER BY e.position, e.id`).all(w.id).map((e) => ({ ...e, done: !!e.done }));
   const done = exercises.filter((e) => e.done);
   return {
     ...w, finished: !!w.finished, exercises, done_count: done.length, total_count: exercises.length,
@@ -335,6 +362,66 @@ const api = {
   // Noms d'exercices déjà utilisés (aide à la saisie) avec leur groupe musculaire
   exerciseNames: () =>
     db.prepare(`SELECT name, MAX(muscle) AS muscle FROM (SELECT name, muscle FROM program_exercises UNION ALL SELECT name, muscle FROM workout_exercises) GROUP BY fold(name) ORDER BY fold(name)`).all(),
+
+  /* ----- Fiches d'exercices : images, description, historique ----- */
+  // Tous les exercices connus (programmes, séances, fiches créées à la main), avec leur couverture
+  exerciseCatalog: ({ q, muscle } = {}) => {
+    const rows = db.prepare(
+      `SELECT key, MIN(name) AS name, MAX(muscle) AS muscle, COUNT(DISTINCT pid) AS programs, COUNT(DISTINCT wid) AS sessions FROM (
+         SELECT fold(name) AS key, name, muscle, program_id AS pid, NULL AS wid FROM program_exercises
+         UNION ALL SELECT fold(name), name, muscle, NULL, workout_id FROM workout_exercises
+         UNION ALL SELECT key, name, muscle, NULL, NULL FROM exercise_info) GROUP BY key`
+    ).all();
+    const imgs = new Map(db.prepare("SELECT key, COUNT(*) AS n, (SELECT file FROM exercise_images i2 WHERE i2.key = i.key ORDER BY position, id LIMIT 1) AS cover FROM exercise_images i GROUP BY key").all().map((r) => [r.key, r]));
+    const desc = new Map(db.prepare("SELECT key, description FROM exercise_info").all().map((r) => [r.key, r.description]));
+    const term = fold(String(q || "").trim());
+    return rows
+      .filter((r) => (!term || r.key.includes(term)) && (!muscle || r.muscle === muscle))
+      .map((r) => ({ ...r, image_count: imgs.has(r.key) ? imgs.get(r.key).n : 0, cover: imgs.has(r.key) ? imgs.get(r.key).cover : null, has_description: !!(desc.get(r.key) || "").trim() }))
+      .sort((a, b) => a.key.localeCompare(b.key, "fr"));
+  },
+
+  getExerciseDetail: (name) => {
+    const nm = str(name, 80);
+    need(nm, "Nom d'exercice manquant.");
+    const key = fold(nm);
+    const info = db.prepare("SELECT * FROM exercise_info WHERE key = ?").get(key);
+    const used = db.prepare("SELECT MAX(muscle) AS muscle, MIN(name) AS name FROM (SELECT name, muscle FROM program_exercises UNION ALL SELECT name, muscle FROM workout_exercises) WHERE fold(name) = ?").get(key);
+    return {
+      key, name: (info && info.name) || used.name || nm, muscle: (info && info.muscle) || used.muscle || "", description: info ? info.description : "",
+      images: db.prepare("SELECT file FROM exercise_images WHERE key = ? ORDER BY position, id").all(key).map((r) => r.file),
+      programs: db.prepare("SELECT DISTINCT p.id, p.name FROM program_exercises e JOIN programs p ON p.id = e.program_id WHERE fold(e.name) = ? ORDER BY fold(p.name)").all(key),
+      sessions: db.prepare("SELECT COUNT(DISTINCT workout_id) AS n FROM workout_exercises WHERE fold(name) = ? AND done = 1").get(key).n,
+      // Dernières performances (exercices cochés dans une séance), de la plus récente à la plus ancienne
+      history: db.prepare("SELECT w.date, e.sets, e.reps, e.weight FROM workout_exercises e JOIN workouts w ON w.id = e.workout_id WHERE fold(e.name) = ? AND e.done = 1 ORDER BY w.date DESC, e.id DESC LIMIT 8").all(key),
+    };
+  },
+
+  // Enregistre la fiche : description, groupe musculaire et images (la première sert de couverture)
+  saveExerciseDetail: ({ name, muscle, description, images }) =>
+    db.transaction(() => {
+      const nm = str(name, 80);
+      need(nm, "Le nom de l'exercice est obligatoire.");
+      const key = fold(nm), files = [...new Set((Array.isArray(images) ? images : []).filter((f) => PHOTO_RE.test(String(f))))].slice(0, 8);
+      const m = MUSCLES.includes(muscle) ? muscle : "", d = str(description, 2000);
+      db.prepare("DELETE FROM exercise_images WHERE key = ?").run(key);
+      if (!d && !m && !files.length) { db.prepare("DELETE FROM exercise_info WHERE key = ?").run(key); return key; }
+      db.prepare("INSERT INTO exercise_info (key, name, muscle, description) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET name = excluded.name, muscle = excluded.muscle, description = excluded.description").run(key, nm, m, d);
+      const ins = db.prepare("INSERT INTO exercise_images (key, file, position) VALUES (?, ?, ?)");
+      files.forEach((f, i) => ins.run(key, f, i));
+      return key;
+    })(),
+
+  // Retire la fiche (images et description) ; l'exercice reste dans les programmes et les séances
+  deleteExerciseDetail: (name) =>
+    db.transaction(() => {
+      const key = fold(str(name, 80));
+      db.prepare("DELETE FROM exercise_images WHERE key = ?").run(key);
+      return db.prepare("DELETE FROM exercise_info WHERE key = ?").run(key).changes;
+    })(),
+
+  // Fichiers d'images référencés (ménage des fichiers orphelins)
+  photoFiles: () => db.prepare("SELECT DISTINCT file FROM exercise_images").all().map((r) => r.file),
 
   /* ----- Séances ----- */
   startWorkout: ({ date, program_id, name } = {}) =>
@@ -490,4 +577,4 @@ function backupTo(file) {
   return db.backup(file);
 }
 
-module.exports = { init, close, backupTo, api, MUSCLES, SLOTS, DEFAULT_GOALS, _internals: { localDate, addDays, weekStart, estimateMinutes } };
+module.exports = { init, close, backupTo, api, PHOTO_RE, MUSCLES, SLOTS, DEFAULT_GOALS, _internals: { localDate, addDays, weekStart, estimateMinutes } };

@@ -29,9 +29,10 @@
         <div class="head-actions"><button class="btn primary" id="start">▶ Démarrer aujourd'hui</button><button class="btn" id="edit">Modifier</button><button class="btn" id="dup">Dupliquer</button><button class="btn danger" id="del">Supprimer</button></div></div>
       <section class="card"><div style="overflow-x:auto"><table>
         <thead><tr><th>#</th><th>Exercice</th><th>Muscle</th><th class="num">Séries × reps</th><th class="num">Charge</th><th class="num">Repos</th><th class="num">Durée</th></tr></thead>
-        <tbody>${p.exercises.map((e, i) => `<tr><td class="muted">${i + 1}</td><td class="item-name">${esc(e.name)}${e.notes ? `<small>${esc(e.notes)}</small>` : ""}</td><td>${A.muscleChip(e.muscle)}</td>
+        <tbody>${p.exercises.map((e, i) => `<tr><td class="muted">${i + 1}</td><td class="item-name"><div class="withthumb">${A.exThumb(e)}<div>${esc(e.name)}${e.notes ? `<small>${esc(e.notes)}</small>` : ""}</div></div></td><td>${A.muscleChip(e.muscle)}</td>
           <td class="num">${e.sets} × ${esc(e.reps)}</td><td class="num">${e.weight != null ? `${A.n(e.weight, 1)} kg` : "—"}</td><td class="num">${e.rest_s} s</td><td class="num">${e.duration_min} min</td></tr>`).join("")}
           <tr class="total"><td colspan="6">Durée totale</td><td class="num">${A.minutes(p.total_min)}</td></tr></tbody></table></div></section>`;
+    A.hydratePhotos(root);
     $("#back", root).onclick = () => { A.state.programId = null; A.refresh(); };
     $("#start", root).onclick = async () => { await A.api("startWorkout", { date: A.today(), program_id: id }); A.toast("Séance démarrée"); A.goJournal(A.today()); };
     $("#edit", root).onclick = () => A.openProgramForm(p);

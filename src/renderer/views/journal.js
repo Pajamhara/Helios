@@ -7,7 +7,7 @@
   function exRow(e) {
     return `<div class="wk-ex ${e.done ? "done" : ""}" data-ex="${e.id}">
       <input type="checkbox" data-f="done" ${e.done ? "checked" : ""} aria-label="Exercice fait" />
-      <div class="nm"><b title="${esc(e.name)}">${esc(e.name)}</b><span class="sub">${esc(e.muscle || "—")} · repos ${e.rest_s} s</span></div>
+      <div class="exn">${A.exThumb(e)}<div class="nm"><b title="${esc(e.name)}">${esc(e.name)}</b><span class="sub">${esc(e.muscle || "—")} · repos ${e.rest_s} s</span></div></div>
       <input type="number" data-f="sets" min="1" max="30" value="${e.sets}" aria-label="Séries" />
       <input type="text" data-f="reps" maxlength="20" value="${esc(e.reps)}" aria-label="Répétitions" />
       <input type="number" data-f="weight" min="0" max="1000" step="0.5" value="${e.weight ?? ""}" placeholder="—" aria-label="Charge en kg" />
@@ -36,6 +36,7 @@
     tmp.innerHTML = wkCard(fresh);
     const node = tmp.firstElementChild;
     el.replaceWith(node);
+    A.hydratePhotos(node);
     bindWk(node, fresh);
   }
 
@@ -109,6 +110,7 @@
       $("#today", root).onclick = () => { A.state.date = A.today(); A.refresh(); };
       $("#pick", root).onchange = (e) => { if (e.target.value) { A.state.date = e.target.value; A.refresh(); } };
       $("#new-wk", root).onclick = () => A.openStartWorkout(date);
+      A.hydratePhotos(root);
       root.querySelectorAll(".wk").forEach((el) => bindWk(el, s.workouts.find((x) => x.id === Number(el.dataset.wk))));
       root.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => A.openMealLogModal({ date, slot: b.dataset.add })));
       root.querySelectorAll("[data-log]").forEach((row) => {
